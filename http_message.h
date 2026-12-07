@@ -114,6 +114,19 @@ inline const char* reason_phrase(int status) {
 }
 
 
+// Incremental body intake. A server application returns one from HttpHandler::on_request_body()
+// to receive a request body as it arrives instead of buffered in Request::body; a client returns
+// one from ResponseParser's headers callback to receive a response body the same way. write()
+// runs for each chunk as it is parsed, then end() once the body is complete. For large or
+// unbounded bodies (an NDJSON bulk load, a RESTORE, a stream of frames), where holding the whole
+// body is wrong; whatever framing the chunks carry is the application's.
+class BodySink {
+public:
+	virtual ~BodySink() = default;
+	virtual void write(std::string_view chunk) = 0;
+	virtual void end() = 0;
+};
+
 struct Request {
 	std::string method;        // "GET", "POST", "PUT", ...
 	std::string target;        // raw request target, e.g. "/items/42?pretty=1"
@@ -191,6 +204,49 @@ struct Request {
 	// The request's Content-Type (the application decodes the body accordingly);
 	// empty if absent.
 	std::string_view content_type() const { return header("Content-Type"); }
+
+	// The request's HTTP/1.1 bytes: the request line, the headers in order, Connection from
+	// keep_alive, Content-Length when the body is non-empty or the method is POST, PUT or PATCH,
+	// then the body. Throws std::invalid_argument on a method or target that is not one token, a
+	// header name that is not a token, a control byte in a value, or a field it writes itself
+	// (Connection, Content-Length, Transfer-Encoding, Upgrade).
+	std::string serialize() const {
+		auto token = [](std::string_view s) {
+			return !s.empty() && std::none_of(s.begin(), s.end(), [](unsigned char c) {
+				return c <= 32 || c >= 127 || std::string_view("\"(),/:;<=>?@[\\]{}").find(char(c)) != std::string_view::npos;
+			});
+		};
+		auto visible = [](std::string_view s, bool spaces) {
+			return std::none_of(s.begin(), s.end(), [spaces](unsigned char c) { return c == 127 || (c < 32 && !(spaces && c == '\t')) || (!spaces && c == ' '); });
+		};
+		if (!token(method) || target.empty() || !visible(target, false)) { throw std::invalid_argument("http request line"); }
+		std::size_t size = method.size() + target.size() + body.size() + 64;
+		for (const auto& [k, v] : headers) {
+			if (!token(k) || !visible(v, true) || iequal(k, "Connection") || iequal(k, "Content-Length") ||
+				iequal(k, "Transfer-Encoding") || iequal(k, "Upgrade")) {
+				throw std::invalid_argument("http request header");
+			}
+			size += k.size() + v.size() + 4;
+		}
+		std::string out;
+		out.reserve(size);
+		out += method;
+		out += ' ';
+		out += target;
+		out += " HTTP/1.1\r\n";
+		for (const auto& [k, v] : headers) {
+			out += k; out += ": "; out += v; out += "\r\n";
+		}
+		out += keep_alive ? "Connection: keep-alive\r\n" : "Connection: close\r\n";
+		if (!body.empty() || method == "POST" || method == "PUT" || method == "PATCH") {
+			out += "Content-Length: ";
+			out += std::to_string(body.size());
+			out += "\r\n";
+		}
+		out += "\r\n";
+		out += body;
+		return out;
+	}
 
 	void clear() {
 		method.clear(); target.clear(); path.clear(); query.clear();

@@ -154,22 +154,6 @@ public:
 };
 
 
-// Optional opt-in streaming intake. An application returns a BodySink from
-// HttpHandler::on_request_body() to receive the request body incrementally
-// instead of having it buffered: the connection calls write() for each chunk as
-// it arrives, then end(), then handle() (with Request::body left empty). This is
-// for large or unbounded bodies -- an NDJSON bulk load, a RESTORE -- where
-// holding the whole body in memory is wrong. The default is to buffer into
-// Request::body. The application owns whatever framing (NDJSON line splitting,
-// etc.) it layers on the chunks; the library stays format-agnostic.
-class BodySink {
-public:
-	virtual ~BodySink() = default;
-	virtual void write(std::string_view chunk) = 0;
-	virtual void end() = 0;
-};
-
-
 class HttpHandler {
 public:
 	virtual ~HttpHandler() = default;

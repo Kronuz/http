@@ -315,7 +315,7 @@ int main() {
 				got.assign(b, n);
 			} catch (const std::exception&) {}
 		});
-		http::detail::TlsStream tls(acceptor.accept(), *server);
+		reactor::tls::Stream tls(acceptor.accept(), *server);
 		asio::error_code handshake = asio::error::would_block;
 		tls.async_handshake(asio::ssl::stream_base::server, [&](asio::error_code e) { handshake = e; });
 		io.run();
