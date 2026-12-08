@@ -328,7 +328,7 @@ struct Server {
 };
 // One exchange through run(): connect, write `wire`, read the response into `parser`.
 static void fetch(const asio::ip::tcp::endpoint& at, const std::string& wire, ResponseParser& parser,
-	std::chrono::milliseconds timeout = 2s, std::stop_token stop = {}) {
+	std::chrono::milliseconds timeout = 2s, const task::cancel_token& stop = {}) {
 	auto work = [&](task::asio_scheduler& scheduler, task::cancel_token token) -> task::task<void> {
 		auto socket = co_await http::client::connect(scheduler.executor(), at, token);
 		co_await http::client::exchange(socket, wire, parser, token);
@@ -381,12 +381,12 @@ static void driver() {
 	{
 		Server server("HTTP/1.1 200 OK\r\n\r\npartial", true);
 		ResponseParser parser;
-		std::stop_source stop;
+		task::cancel_source stop;
 		std::thread stopper([&] {
 			std::this_thread::sleep_for(100ms);
-			stop.request_stop();
+			stop.request();
 		});
-		const auto failure = failure_of([&] { fetch(server.endpoint(), wire(), parser, 10s, stop.get_token()); });
+		const auto failure = failure_of([&] { fetch(server.endpoint(), wire(), parser, 10s, stop.token()); });
 		stopper.join();
 		check(failure == Failure::truncated && !parser.complete(), "driver: a stop from another thread cancels the read");
 	}

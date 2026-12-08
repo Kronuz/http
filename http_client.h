@@ -31,7 +31,6 @@
 #include <exception>
 #include <optional>
 #include <stdexcept>
-#include <stop_token>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -92,11 +91,12 @@ inline void request_stop(void* source) { static_cast<task::cancel_source*>(sourc
 
 // For a blocking caller: runs work(scheduler, token) on a private loop on this thread until it
 // ends, and returns its value. The token is a deadline at `expires` on that loop, also requested
-// there when `stop` is. Throws Error{deadline} when the work failed after the deadline passed,
-// else rethrows its exception. Throws std::logic_error on a task scheduler's thread, where it
-// would stall that loop (and deadlock until the deadline when the peer is served there).
+// there when `stop` is, from any thread. Throws Error{deadline} when the work failed after the
+// deadline passed, else rethrows its exception. Throws std::logic_error on a task scheduler's
+// thread, where it would stall that loop (and deadlock until the deadline when the peer is served
+// there).
 template <class T, class Work>
-T run(std::chrono::steady_clock::time_point expires, std::stop_token stop, Work work) {
+T run(std::chrono::steady_clock::time_point expires, const task::cancel_token& stop, Work work) {
 	if (task::current()) { throw std::logic_error("http::client::run on a task scheduler's thread"); }
 	asio::io_context io(1);
 	task::asio_scheduler scheduler(io.get_executor());
@@ -115,7 +115,7 @@ T run(std::chrono::steady_clock::time_point expires, std::stop_token stop, Work 
 	bool finished = false;
 	std::conditional_t<std::is_void_v<T>, bool, std::optional<T>> value{};
 	{
-		std::stop_callback on_stop(stop, [&] { scheduler.post_call(&detail::request_stop, &stopped); });
+		task::cancel_callback on_stop(stop, [&] { scheduler.post_call(&detail::request_stop, &stopped); });
 		if constexpr (std::is_void_v<T>) {
 			task::spawn(task::scheduler_ref::of(scheduler), body(), [&](std::exception_ptr error) {
 				failure = error;

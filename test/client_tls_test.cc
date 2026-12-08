@@ -72,8 +72,10 @@ struct Contexts {
 const std::string ok_reply = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
 
 // A TLS server on the test's loop. Each request (a head and its Content-Length body) is answered
-// with the next scripted list of records, written at once with SSL_write so they leave in one
-// flight, or with one "ok" record when the script is empty. `last` is the newest connection.
+// with the next scripted list of records, written at once with SSL_write, or with one "ok" record
+// when the script is empty. Its sockets are TCP_NODELAY, so the records leave in one flight: Nagle
+// would hold a second small record until the client's (delayed) ACK of the first, as Linux does.
+// `last` is the newest connection.
 struct Server {
 	struct Connection : std::enable_shared_from_this<Connection> {
 		Server* server;
@@ -127,6 +129,7 @@ struct Server {
 	void accept() {
 		acceptor.async_accept([this](asio::error_code e, asio::ip::tcp::socket socket) {
 			if (e) { return; }
+			socket.set_option(asio::ip::tcp::no_delay(true));
 			connections.push_back(std::make_shared<Connection>(this, std::move(socket)));
 			connections.back()->start();
 			accept();

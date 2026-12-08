@@ -108,7 +108,7 @@ task::task<reactor::tls::Stream> connect(const asio::any_io_executor&, const asi
 template <class Stream>
 task::task<void> exchange(Stream&, std::string_view wire, ResponseParser&, task::cancel_token);
 template <class T, class Work>   // Work: (task::asio_scheduler&, task::cancel_token) -> task::task<T>
-T run(std::chrono::steady_clock::time_point expires, std::stop_token, Work);
+T run(std::chrono::steady_clock::time_point expires, const task::cancel_token& stop, Work);
 }
 ```
 
@@ -127,7 +127,8 @@ caller's `task::deadline`, one absolute expiry across connect, handshake, write 
 `run` builds a private `io_context` and `task::asio_scheduler` on the calling thread, spawns
 `work(scheduler, token)` there and runs the loop until it ends. The token is a `task::deadline`
 at `expires` made on that private loop's scheduler, linked to a `task::cancel_source` that a
-`std::stop_callback` on the caller's `stop_token` requests through `post_call`. It returns the
+`task::cancel_callback` on the caller's `stop` token requests through `post_call`, so a stop from
+any thread lands on the loop. It returns the
 work's value, throws `Error{deadline}` when the work failed after the deadline expired, and
 otherwise rethrows the work's exception.
 
