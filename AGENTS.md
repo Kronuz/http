@@ -35,10 +35,17 @@ http_deferred.h       ReplyLimits, DeferredOptions, validate_reply: an owned str
 http_owned_stream.h   OwnedStreamCapability: owned response streaming (ResponseWriter::stream()).
 http_owned_stream_asio.h  Its Asio implementation, plain TCP and TLS.
 http_owned_storage.h  Owned chunk storage and allocation refusal for owned streams.
-http_asio_tls.h       Optional TLS adapter (the HttpAsioService constructor taking http::Tls); the only OpenSSL user.
-                      Its connection is a detail::TlsStream: OpenSSL reads and writes the
-                      non-blocking socket through a BIO over it and waits for readiness, so
-                      an idle TLS connection keeps no staging or BIO buffers.
+http_asio_tls.h       Optional TLS adapter (the HttpAsioService constructor taking http::Tls); the server's
+                      only OpenSSL user. Its connection is a reactor::tls::Stream (reactor's
+                      reactor_tls_stream.h): OpenSSL reads and writes the non-blocking socket through a
+                      BIO over it and waits for readiness, so an idle TLS connection keeps no
+                      staging or BIO buffers.
+http_response_parser.h ResponseParser: bytes → a response head and body, with framing, head and
+                      body bounds; the client's parser.
+http_client.h         The HTTP/1.1 client (target http::client, plain TCP): connect, exchange on
+                      a task, run() for blocking callers (docs/design/client.md).
+http_client_tls.h     The client's TLS and pool (target http::client_tls): handshake with SNI and
+                      name verification over reactor::tls::Stream, Pool and Lease.
 reactor (dep)         The generic Asio server runtime (Kronuz/reactor): the shared-nothing
                       reactor pool, accept/bind strategies, admission gate, and graceful
                       shutdown. Extracted from http_asio.h so other services share it.
@@ -61,7 +68,7 @@ test/readahead_test.cc ctest "readahead": the connection's read-ahead watch (its
                       pipelined request inside the window at every alignment, a flood of
                       pipelined requests, bodies cut short, request smuggling, replies sent at
                       once, and the sliced reply write.
-test/tls_asio_test.cc ctest "tls_asio": the TLS factory and its failure hook, and TlsStream: keep-
+test/tls_asio_test.cc ctest "tls_asio": the TLS factory and its failure hook, and the TLS stream: keep-
                       alive across a long idle, pipelining, large bodies under a slow reader,
                       close with and without close_notify, stop with idle connections.
 test/limits_test.cc   ctest "limits": each http::Limits field at its bound, close_idle() and the
