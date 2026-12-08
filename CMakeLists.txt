@@ -75,11 +75,11 @@ FetchContent_MakeAvailable(task)
 # Kronuz/reactor so other Kronuz network services share one runtime; reactor::tls holds the TLS
 # stream the server and the HTTPS client share. Header-only; rides on the same standalone Asio (so
 # no second Asio fetch). A client-only build fetches it only for TLS (OpenSSL 3 found). Set
-# FETCHCONTENT_SOURCE_DIR_REACTOR to use a local checkout (dev iteration). The pin is reactor:d28e5e0;
-# the stop phases (stop_accepting, wait_requests, cancel_requests, force_connections) need reactor:6fdd45f or later.
+# FETCHCONTENT_SOURCE_DIR_REACTOR to use a local checkout (dev iteration). The pin is reactor:9e966bd, the first with
+# reactor::tls::Stream; the stop phases (stop_accepting, wait_requests, cancel_requests, force_connections) need reactor:6fdd45f or later.
 find_package(OpenSSL 3.0 QUIET)
 if(HTTP_BUILD_SERVER OR (HTTP_BUILD_CLIENT AND OpenSSL_FOUND))
-	FetchContent_Declare(reactor GIT_REPOSITORY https://github.com/Kronuz/reactor.git GIT_TAG d28e5e024b64f2fd706b44fa628741d5700a925b)
+	FetchContent_Declare(reactor GIT_REPOSITORY https://github.com/Kronuz/reactor.git GIT_TAG 9e966bd6c7924a777158b46dec344897c60bbbb0)
 	FetchContent_MakeAvailable(reactor)
 endif()
 
