@@ -112,8 +112,9 @@ T run(std::chrono::steady_clock::time_point expires, const task::cancel_token& s
 }
 ```
 
-`exchange` writes the wire bytes, then reads 16 KiB at a time into a frame-held buffer and feeds
-the parser until it completes. Bytes past the complete response fail it with
+`exchange` writes the wire bytes, then reads into a 1 KiB frame-held buffer and feeds the parser until
+it completes; a read that fills the buffer moves the rest of the response to one 16 KiB heap
+buffer, so a small response allocates no buffer and the frame stays small. Bytes past the complete response fail it with
 `Error{framing}` ("bytes after the response"), as Detent's session refuses them today (F3). A
 read's EOF before completion goes to `eof()`, which completes an EOF-delimited body; any other
 read error before completion is `Error{truncated}`, so a cancelled read never completes an
@@ -307,7 +308,7 @@ with numbers.
    connection (F11): reuse then stops, which the cost workload's `reuses` assertion catches.
 2. Header bytes are admitted from the parser's header callbacks as they arrive (F6): a refused
    charge stops the read at that callback, as Detent charges them today. The ledger's bound holds
-   throughout the head; the read buffer (16 KiB per exchange) is the caller's frame.
+   throughout the head; the read buffer (1 KiB, then one 16 KiB heap buffer once a read fills it) is the exchange's.
 3. No pipelining, no Happy Eyeballs, no DNS: callers pass resolved endpoints.
 4. A blocking caller's stop request is observed on its loop, so a step already in OpenSSL finishes.
 5. Moving `TlsStream` to reactor changes the server's include, not its behavior; Xapiand rebuilds

@@ -29,6 +29,7 @@
 #include <array>
 #include <chrono>
 #include <exception>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -60,6 +61,10 @@ inline task::task<asio::ip::tcp::socket> connect(const asio::any_io_executor& ex
 	co_return socket;
 }
 
+// The first reads fill a small buffer that keeps the frame small (and in task's frame pool when it
+// stands alone); a read that fills it moves the rest of the response to one kBulkRead heap buffer.
+inline constexpr std::size_t kHeadRead = 1024, kBulkRead = 16384;
+
 // Writes `wire`, then reads until `parser` completes. Bytes past the response fail it with
 // Error{framing}; an EOF first goes to parser.eof(), any other read error first is Error{truncated}.
 // Every operation completes before the frame resumes, cancelled or not: the stream, the buffer
@@ -71,16 +76,22 @@ task::task<void> exchange(Stream& stream, std::string_view wire, ResponseParser&
 			[&](auto handler) { asio::async_write(stream, asio::buffer(wire.data(), wire.size()), std::move(handler)); }, token);
 		if (error) { throw asio::system_error(error, "http write"); }
 	}
-	std::array<char, 16384> input;
+	std::array<char, kHeadRead> head;
+	std::unique_ptr<char[]> bulk;
+	asio::mutable_buffer input = asio::buffer(head);
 	while (!parser.complete()) {
 		const auto [error, n] = co_await task::await_asio<void(asio::error_code, std::size_t)>(
-			[&](auto handler) { stream.async_read_some(asio::buffer(input), std::move(handler)); }, token);
-		if (n && parser.feed(input.data(), n) < n) { throw Error(Failure::framing, "http response: bytes after the response"); }
+			[&](auto handler) { stream.async_read_some(input, std::move(handler)); }, token);
+		if (n && parser.feed(static_cast<const char*>(input.data()), n) < n) { throw Error(Failure::framing, "http response: bytes after the response"); }
 		if (parser.complete()) { break; }
 		if (error == asio::error::eof) {
 			parser.eof();
 		} else if (error || !n) {
 			throw Error(Failure::truncated, "http response truncated: " + (error ? error.message() : std::string("an empty read")));
+		}
+		if (n == input.size() && !bulk) {
+			bulk.reset(new char[kBulkRead]);
+			input = asio::buffer(bulk.get(), kBulkRead);
 		}
 	}
 }
