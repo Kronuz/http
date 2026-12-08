@@ -58,12 +58,18 @@ static http::Response parse(std::string_view bytes, ResponseParser::Limits limit
 	return parser.take();
 }
 
-static void serialize() {
+// The session's request; Request is move-only (its extension), so each case builds its own.
+static http::Request session_request() {
 	http::Request r;
 	r.method = "POST";
 	r.target = "/v2/distribution/session/next";
 	r.headers = {{"Host", "h"}, {"Authorization", "Bearer t"}, {"Content-Type", "application/json"}};
 	r.body = "{\"version\":2}";
+	return r;
+}
+
+static void serialize() {
+	http::Request r = session_request();
 	check(r.serialize() == "POST /v2/distribution/session/next HTTP/1.1\r\nHost: h\r\nAuthorization: Bearer t\r\n"
 						   "Content-Type: application/json\r\nConnection: keep-alive\r\nContent-Length: 13\r\n\r\n{\"version\":2}",
 		"serialize: the session request's bytes");
@@ -75,27 +81,27 @@ static void serialize() {
 	get.headers = {{"Host", "h"}};
 	get.keep_alive = false;
 	check(get.serialize() == "GET /v1/health HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n", "serialize: a GET has no Content-Length");
-	http::Request empty_post = r;
+	http::Request empty_post = session_request();
 	empty_post.body.clear();
 	check(empty_post.serialize().find("Content-Length: 0\r\n") != std::string::npos, "serialize: an empty POST says Content-Length: 0");
 	for (const char* reserved : {"Connection", "content-length", "Transfer-Encoding", "UPGRADE"}) {
-		http::Request bad = r;
+		http::Request bad = session_request();
 		bad.headers.emplace_back(reserved, "x");
 		check(refuses([&] { (void)bad.serialize(); }), "serialize: a field it writes itself is refused");
 	}
-	http::Request bad = r;
+	http::Request bad = session_request();
 	bad.headers.emplace_back("X-Split", "a\r\nInjected: 1");
 	check(refuses([&] { (void)bad.serialize(); }), "serialize: a control byte in a value is refused");
-	bad = r;
+	bad = session_request();
 	bad.headers.emplace_back("Bad Name", "x");
 	check(refuses([&] { (void)bad.serialize(); }), "serialize: a name that is not a token is refused");
-	bad = r;
+	bad = session_request();
 	bad.target = "/a b";
 	check(refuses([&] { (void)bad.serialize(); }), "serialize: a target with a space is refused");
-	bad = r;
+	bad = session_request();
 	bad.method = "GE T";
 	check(refuses([&] { (void)bad.serialize(); }), "serialize: a method that is not a token is refused");
-	bad = r;
+	bad = session_request();
 	bad.headers.emplace_back("X-Tab", "a\tb");
 	check(!refuses([&] { (void)bad.serialize(); }), "serialize: a tab in a value is allowed");
 }
@@ -156,7 +162,7 @@ static void framing() {
 		p.feed(bytes.data(), bytes.size());
 		check(p.complete() && p.keep_alive(), "framing: a HEAD response is bodyless");
 	}
-	auto informational = [](int n) {
+	auto informational = [](int n) -> http::Response {
 		std::string bytes;
 		for (int i = 0; i < n; ++i) { bytes += "HTTP/1.1 100 Continue\r\nX-Early: 1\r\n\r\n"; }
 		return parse(bytes + "HTTP/1.1 201 Created\r\nContent-Length: 2\r\n\r\nok");

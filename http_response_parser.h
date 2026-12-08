@@ -86,7 +86,10 @@ public:
 	// Each head fragment's bytes before they are stored, and field_bytes per field; throws to refuse.
 	using HeadAdmission = std::function<void(std::size_t)>;
 
-	explicit ResponseParser(Limits limits = {}, bool head_request = false) : limits_(limits), head_request_(head_request) {
+	// Delegates rather than defaulting `limits`: a nested class's member initializers are not usable
+	// in the enclosing class's default arguments.
+	ResponseParser() : ResponseParser(Limits{}) {}
+	explicit ResponseParser(Limits limits, bool head_request = false) : limits_(limits), head_request_(head_request) {
 		http_parser_settings_init(&settings_);
 		settings_.on_header_field = &on_header_field;
 		settings_.on_header_value = &on_header_value;
